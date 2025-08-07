@@ -34,7 +34,7 @@ def fix_frag_free(initial_structure: Atoms, threshold = 1.3):
 @njit()
 def fix_frag_free_numba(nat, rxyz, rcovs, threshold = 1.3):
     cutoffs = threshold * rcovs
-    belong = np.empty(nat, dtype=np.bool)
+    belong = np.empty(nat, dtype=np.bool_)
     loggrow = False
     logexit = True
     vec= np.empty(3)

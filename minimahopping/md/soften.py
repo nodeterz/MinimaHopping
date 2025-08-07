@@ -24,6 +24,8 @@ def soften(atoms: ase.atom.Atom, calculator: ase.calculators.calculator.Calculat
     
     # Check if softenig steps is larger than zero
     if nsoft > 0:
+        debug_msg = "HEADER:   Sq(F^2)  Sq((F+V)^2)   Curve   2(E-Ein)/e^2  E-Ein"
+        logging.logger.debug(debug_msg)
         # initialization and normalization of velocities
         positions_in, cell_positions_in, normed_velocities, normed_cell_velocities, e_pot_in, norm_const = initialize(atoms = atoms, cell_atoms = cell_atoms, eps_dd = eps_dd)
 
