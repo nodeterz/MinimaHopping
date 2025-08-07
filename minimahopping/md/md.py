@@ -456,7 +456,13 @@ def verlet_step(atoms: ase.atom.Atom, fixed_cell_simulation: bool, cell_atoms: C
         update_lattice_positions(atoms = atoms, cell_atoms = cell_atoms, lattice_force = lattice_force_transformed, dt = dt)
     
     # Update the positions
-    atoms.set_positions(positions + dt * velocities + 0.5 * dt * dt * (forces / masses))
+    new_positions = positions + dt * velocities + 0.5 * dt**2 * (forces / masses)
+    total_mass = np.sum(masses)
+    com_initial = np.sum(masses * positions, axis=0) / total_mass
+    com_new = np.sum(masses * new_positions, axis=0) / total_mass
+    com_displacement = com_new - com_initial
+    new_positions -= com_displacement
+    atoms.set_positions(new_positions)
     
     # Calculate the new forces
     forces_new = atoms.get_forces()

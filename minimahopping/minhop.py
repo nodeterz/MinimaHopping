@@ -1,6 +1,6 @@
 import numpy as np
 import warnings
-from ase.io import read
+from ase.io import read, write
 import ase.atom
 from ase.md.velocitydistribution import MaxwellBoltzmannDistribution
 import minimahopping.mh.lattice_operations as lattice_operations
@@ -24,6 +24,7 @@ import minimahopping.MPI_database.mpi_database_worker
 import signal
 import sys
 from ase.calculators.mixing import LinearCombinationCalculator
+from typing import Optional, Callable
 
 import minimahopping.logging.logger as logging
 
@@ -85,7 +86,7 @@ class Minimahopping:
     logger = None
 
 
-    def __init__(self, initial_configuration : ase.atom.Atom, md_calculator : ase.calculators.calculator.Calculator = None, constraints: list = [],  **kwargs):
+    def __init__(self, initial_configuration : ase.atom.Atom, externalGeopter: Optional[Callable[[Atoms], Atoms]] = None, md_calculator : ase.calculators.calculator.Calculator = None, constraints: list = [],  **kwargs):
         """Initialize with an ASE atoms object and keyword arguments."""
 
         self.initial_configuration = initial_configuration
@@ -101,6 +102,10 @@ class Minimahopping:
         else:
             self.md_calculator = calculator 
             self.preoptimizationNeeded = False
+        self.presentExternalGeopt = False
+        if externalGeopter is not None:
+            self.externalGeopter = externalGeopter
+            self.presentExternalGeopt = True
 
         initalParameters = minimahopping.mh.parameters.minimaHoppingParameters(**kwargs)
 
@@ -464,18 +469,39 @@ class Minimahopping:
         """
         Optimization wrapper for the startup
         """
-        positions, lattice, noise, trajectory, number_of_steps, epot_max = opt.optimization(atoms=atoms, 
-                                                                        calculator=self.calculator, 
-                                                                        max_force_threshold=self.parameters.fmax, 
-                                                                        outpath=self._outpath,
-                                                                        fixed_cell_simulation=self.parameters.fixed_cell_simulation,
-                                                                        initial_step_size=self.parameters.initial_step_size,
-                                                                        nhist_max=self.parameters.nhist_max,
-                                                                        lattice_weight=self.parameters.lattice_weight,
-                                                                        alpha_min=self.parameters.alpha_min,
-                                                                        eps_subsp=self.parameters.eps_subsp, 
-                                                                        opt_max_steps=self.parameters.opt_max_steps,
-                                                                        verbose=self.parameters.verbose_output)
+        if self.presentExternalGeopt:
+                atoms.info.pop('label', None)
+                logging.logger.info("Using External Geometry Optimizer")
+                _opt_trajectory=[atoms.copy()]
+                positions = atoms.get_positions().copy()
+                atoms.calc = None
+                atoms = self.externalGeopter(atoms)
+                epot_max_geopt = atoms.get_potential_energy()
+                positions = atoms.get_positions().copy()
+                lattice=None
+                if any(atoms.get_pbc()):
+                    lattice = atoms.get_cell(True)
+                number_of_opt_steps=2
+                self._noise = 1.E-8
+                _opt_trajectory.append(atoms.copy())
+                atoms.calc = None
+                atoms.calc=self.calculator
+                optimization_trajectory_file = open(self._outpath + "geometry_optimization_trajectory.extxyz", "w")
+                write(filename = optimization_trajectory_file, images = _opt_trajectory, parallel=False)
+                optimization_trajectory_file.close()
+        else:
+            positions, lattice, noise, trajectory, number_of_steps, epot_max = opt.optimization(atoms=atoms, 
+                                                                            calculator=self.calculator, 
+                                                                            max_force_threshold=self.parameters.fmax, 
+                                                                            outpath=self._outpath,
+                                                                            fixed_cell_simulation=self.parameters.fixed_cell_simulation,
+                                                                            initial_step_size=self.parameters.initial_step_size,
+                                                                            nhist_max=self.parameters.nhist_max,
+                                                                            lattice_weight=self.parameters.lattice_weight,
+                                                                            alpha_min=self.parameters.alpha_min,
+                                                                            eps_subsp=self.parameters.eps_subsp, 
+                                                                            opt_max_steps=self.parameters.opt_max_steps,
+                                                                            verbose=self.parameters.verbose_output)
         return positions, lattice
 
 
@@ -611,18 +637,39 @@ class Minimahopping:
             recalculate_basis(self.calculator, atoms)
 
             logging.logger.info("    OPT start")
-            positions, lattice, self._noise, _opt_trajectory, number_of_opt_steps, epot_max_geopt = opt.optimization(atoms=atoms, 
-                                                                    calculator=self.calculator, 
-                                                                    max_force_threshold=self.parameters.fmax, 
-                                                                    outpath=self._outpath,
-                                                                    initial_step_size=self.parameters.initial_step_size,
-                                                                    fixed_cell_simulation=self.parameters.fixed_cell_simulation,
-                                                                    nhist_max=self.parameters.nhist_max,
-                                                                    lattice_weight=self.parameters.lattice_weight,
-                                                                    alpha_min=self.parameters.alpha_min,
-                                                                    eps_subsp=self.parameters.eps_subsp, 
-                                                                    opt_max_steps=self.parameters.opt_max_steps,
-                                                                    verbose=self.parameters.verbose_output)
+            if self.presentExternalGeopt:
+                atoms.info.pop('label', None)
+                logging.logger.info("Using External Geometry Optimizer")
+                _opt_trajectory=[atoms.copy()]
+                positions = atoms.get_positions().copy()
+                atoms.calc = None
+                atoms = self.externalGeopter(atoms)
+                epot_max_geopt = atoms.get_potential_energy()
+                positions = atoms.get_positions().copy()
+                lattice=None
+                if any(atoms.get_pbc()):
+                    lattice = atoms.get_cell(True)
+                number_of_opt_steps=2
+                self._noise = 1.E-8
+                _opt_trajectory.append(atoms.copy())
+                atoms.calc = None
+                atoms.calc=self.calculator
+                optimization_trajectory_file = open(self._outpath + "geometry_optimization_trajectory.extxyz", "w")
+                write(filename = optimization_trajectory_file, images = _opt_trajectory, parallel=False)
+                optimization_trajectory_file.close()
+            else:
+                positions, lattice, self._noise, _opt_trajectory, number_of_opt_steps, epot_max_geopt = opt.optimization(atoms=atoms, 
+                                                                        calculator=self.calculator, 
+                                                                        max_force_threshold=self.parameters.fmax, 
+                                                                        outpath=self._outpath,
+                                                                        initial_step_size=self.parameters.initial_step_size,
+                                                                        fixed_cell_simulation=self.parameters.fixed_cell_simulation,
+                                                                        nhist_max=self.parameters.nhist_max,
+                                                                        lattice_weight=self.parameters.lattice_weight,
+                                                                        alpha_min=self.parameters.alpha_min,
+                                                                        eps_subsp=self.parameters.eps_subsp, 
+                                                                        opt_max_steps=self.parameters.opt_max_steps,
+                                                                        verbose=self.parameters.verbose_output)
 
             if epot_max_geopt > epot_max_md:
                 _epot_max = epot_max_geopt

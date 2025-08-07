@@ -24,8 +24,10 @@ def soften(atoms: ase.atom.Atom, calculator: ase.calculators.calculator.Calculat
     
     # Check if softenig steps is larger than zero
     if nsoft > 0:
-        debug_msg = "HEADER:   Sq(F^2)  Sq((F+V)^2)   Curve   2(E-Ein)/e^2  E-Ein"
+        debug_msg  = "HEADER:    eps_dd     Sq(F^2)  Sq((F+V)^2)   Curve   2(E-Ein)/e^2  E-Ein\n"
+        debug_msg += "HEADER:    eps_dd       tt         res       curve       fd2       E-Ein"
         logging.logger.debug(debug_msg)
+        atoms.write('./output/SOFTEN_trajectory.extxyz',append=False)
         # initialization and normalization of velocities
         positions_in, cell_positions_in, normed_velocities, normed_cell_velocities, e_pot_in, norm_const = initialize(atoms = atoms, cell_atoms = cell_atoms, eps_dd = eps_dd)
 
@@ -44,7 +46,9 @@ def soften(atoms: ase.atom.Atom, calculator: ase.calculators.calculator.Calculat
         normed_cell_velocities = new_normed_cell_velocities
 
         # Soften loop
+        initCurve=curve.copy()
         for i in range(nsoft):
+            eps_dd = np.minimum(4.E-2,np.abs(1.E-1/curve))
             res, curve, new_normed_velocities, new_normed_cell_velocities = update_velocities(atoms = atoms, 
                                                                                 cell_atoms = cell_atoms, 
                                                                                 positions_in = positions_in, 
@@ -56,9 +60,19 @@ def soften(atoms: ase.atom.Atom, calculator: ase.calculators.calculator.Calculat
                                                                                 alpha_pos = alpha_pos, 
                                                                                 alpha_lat = alpha_lat)
             # Criterion for early stopping of softening
-            if res < (curve * eps_dd * 0.5):
+            if res < (curve * eps_dd * 0.5) and i > 3:
+                debug_msg = "Stop Softening: res < (curve * eps_dd * 0.5)"
+                logging.logger.debug(debug_msg)
                 break
-        
+            if curve < 0.E0 and i > 3:
+                debug_msg = "Stop Softening: curve < 0.E0"
+                logging.logger.debug(debug_msg)
+                break
+            if initCurve/curve > 10.E0 and i > 3:
+                debug_msg = "Stop Softening: initCurve/curve > 10.E0"
+                logging.logger.debug(debug_msg)
+                break
+            
             # Update velocities
             normed_velocities = new_normed_velocities
             normed_cell_velocities = new_normed_cell_velocities
@@ -182,7 +196,8 @@ def update_velocities(atoms: ase.atom.Atom,
     tt = np.sqrt(tt)
     res = np.sqrt(res)
 
-    debug_msg = "SOFTEN:   {:1.5f}    {:1.5f}    {:1.5f}    {:1.5f}    {:1.5f}".format(tt, res, curve , fd2, e_pot - e_pot_in)
+    atoms.write('./output/SOFTEN_trajectory.extxyz',append=True)
+    debug_msg = "SOFTEN:    {:1.5f}    {:1.5f}    {:1.5f}    {:1.5f}    {:1.5f}    {:1.5f}".format(eps_dd, tt, res, curve , fd2, e_pot - e_pot_in)
     logging.logger.debug(debug_msg)
     # print(debug_msg)
     positions = positions + alpha_pos * forces
